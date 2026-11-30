@@ -12,18 +12,24 @@ const opts=c=>[['英文字母',rng(26,i=>[String.fromCharCode(65+i),cc(String.fr
 ['導航鍵',[['Delete','DEL'],['Insert','INS'],['Home','HOME'],['End','END'],['Page Up','PGUP'],['Page Down','PGDN'],['Print Screen','PRTSC']].map(([a,b])=>[a,'M:K:'+b])],
 ['修飾鍵',c.mods.map(([a,b])=>[a,'M:K:'+b])],['兩鍵組合',C2.map(x=>[x.replace('GUI','Win'),'M:C:'+x.split(' ')[0]])],
 ['三鍵組合',C3.map(([k,n])=>[k.replace('GUI','Win')+(n?' '+n:''),'M:C3:'+k])],['媒體控制',MED.map(([a,b])=>[a,'M:'+b])],
-['Layer 切換（長按）',rng(c.layers-1,i=>['長按 → Layer '+(i+1),'L:'+(i+1)])],['Macro 字串',[['📝 自訂字串...','T:']]],['(無動作)',[['— 無動作 —','']]]];
+['Layer 切換（長按）',c.hw?[
+['→ Layer 0（點按可回基本層）','L:0'],['長按 → Layer 1','L:1'],['長按 → Layer 2','L:2'],['長按 → Layer 3','L:3']
+]:rng(c.layers-1,i=>['長按 → Layer '+(i+1),'L:'+(i+1)])],['Macro 字串',[['📝 自訂字串...','T:']]],['(無動作)',[['— 無動作 —','']]]];
 const TAGS=[['⏳ 延遲','[WAIT:500]'],['⇥ Tab','\\t'],['⇤ STab','[STAB]'],['↵ Enter','\\n'],['⌫ BSPC','[BSPC]'],['⎋ ESC','[ESC]'],['🔊','[VUP]'],['🔉','[VDN]'],['🔇','[MUTE]']];
 const UART=['6e400001-b5a3-f393-e0a9-e50e24dcca9e','6e400002-b5a3-f393-e0a9-e50e24dcca9e','6e400003-b5a3-f393-e0a9-e50e24dcca9e'];
 const escM=s=>s.replace(/,/g,'\\c').replace(/\^/g,'\\p').replace(/\|/g,'\\v').replace(/;/g,'\\s');
+const KBD_FIELD_MAX=47;
 
 function make(c){return{id:c.id,icon:c.icon,name:c.name,sub:c.sub,tags:c.ble?['USB','BLE']:['USB'],guide:c.guide,
 mount(root){
   const O=opts(c);let link=null,wait=null,N=c.keys||0,pins=[],data=[],enc=['VUP','VDN'],cur=0,alive=true,stopK=null;
   const lab=v=>{if(!v)return'—';if(v.startsWith('T:'))return`📝 "${v.slice(2)}"`;for(const[,it]of O){const f=it.find(x=>x[1]===v);if(f)return f[0]}return v};
+  const fieldLength=v=>v.startsWith('T:')?2+escM(v.slice(2)).length:v.length;
+  const macroCount=(v,input)=>{const count=input.parentElement.querySelector('.mc');if(!count)return;const n=fieldLength(v);count.textContent=`${n}/${KBD_FIELD_MAX}`;count.classList.toggle('errc',n>KBD_FIELD_MAX)};
+  const overlongField=()=>{for(let l=0;l<data.length;l++)for(let i=0;i<data[l].length;i++)for(const t of ['tap','hold']){const n=fieldLength(data[l][i][t]);if(n>KBD_FIELD_MAX)return`Layer ${l}・K${i+1} ${t==='tap'?'Tap':'Hold'} 字串過長（${n}/${KBD_FIELD_MAX}；巨集中的 , ^ | ; 各佔 2 字元）`}return null};
   const defaults=()=>{if(!N)return;data=rng(c.layers,l=>rng(N,i=>({tap:l?'':97+i+'',hold:c.hw&&!l&&i<3?'L:'+(i+1):''})))};
   root.innerHTML=`<div class="card" id="cn"><div id="cinfo"><h3>連線到鍵盤</h3><div class="sub">${c.ble?'選擇連線方式（同時只用一條通道）':'透過 USB 連線'}${c.hw?'<br><b class="warnc">請先在實體鍵盤輸入手勢解鎖，再進行讀取</b>':''}</div></div>
-   <div class="row wrap"><button class="btn pri" id="usb">🔌 USB 連線</button>${c.ble?'<button class="btn pri" id="ble">📶 BLE 連線</button>':''}<button class="btn dan" id="off" hidden>斷線</button></div><div class="status"><i class="dot" id="dot"></i><span id="cs">未連線</span></div></div>
+   <div class="row wrap"><button class="btn pri" id="usb">🔌 USB 連線</button>${c.ble?'<button class="btn pri" id="ble">📶 BLE 連線</button>':''}<button class="btn dan" id="off" hidden>斷線</button></div><div class="status"><i class="dot" id="dot"></i><span id="cs">未連線</span></div>${c.hw?'<div class="sub" id="fw"></div>':''}</div>
   <div id="ed" hidden>
   ${c.hw?`<div class="card"><h3>🔐 解鎖手勢 PIN（只寫不讀）</h3><div class="sub" id="pd"></div><div class="row"><input type="text" id="pin" placeholder="例如 1,3,2（留空代表取消）"><button class="btn sm" id="ps">更新</button><button class="btn sm dan" id="pc">取消密碼</button></div></div>`:''}
   <div class="card"><div class="row wrap"><span class="sub" style="flex:1">設定檔</span><button class="btn sm" id="ex">⬇ 匯出 JSON</button><button class="btn sm" id="im">⬆ 匯入 JSON</button><button class="btn sm" id="rd">🔄 重新讀取</button><input type="file" id="fi" accept=".json" hidden></div></div>
@@ -49,7 +55,9 @@ mount(root){
     return{d,cw:s.slice(s1+1,s2).trim(),ccw:s.slice(s2+1).trim()}}
   async function read(){toast('讀取設定中…');
     try{if(c.hw){const r=await req('GET_HW',4000);if(r==='ERR:LOCKED')return toast('❌ 實體鍵盤未解鎖，請先輸入手勢');if(!r.startsWith('HW:'))throw 0;
-        r.slice(3).split(';').forEach(p=>{if(p.startsWith('KEYS='))N=+p.slice(5);if(p.startsWith('PINS='))pins=p.slice(5).split(',').map(Number)});$('#pd').textContent=`請輸入數字（1~${N}），以半形逗號隔開；留空或按「取消密碼」關閉開機鎖定。`}
+        r.slice(3).split(';').forEach(p=>{if(p.startsWith('KEYS='))N=+p.slice(5);if(p.startsWith('PINS='))pins=p.slice(5).split(',').map(Number)});$('#pd').textContent=`請輸入數字（1~${N}），以半形逗號隔開；留空或按「取消密碼」關閉開機鎖定。`;
+        let version='';try{const v=await req('GET_VER',1500);if(v.startsWith('VER:'))version=v.slice(4)}catch{}
+        $('#fw').textContent=`RP2040 ${N}Key 通用版 · 純 USB · ${version?'韌體 '+version:'韌體為舊版（建議更新）'}`}
       const r=await req('GET2',6000);if(r.startsWith('CFG2:')){const p=parse(r.slice(5));if(p){data=p.d;enc=[p.cw,p.ccw];build();return toast(`✅ 已載入${c.hw?` ${N} 鍵`:'設定'}`)}}toast('讀取格式異常，顯示預設值')}
     catch{toast('讀取逾時'+(c.hw?'（請確認已在鍵盤輸入手勢解鎖）':''))}
     defaults();build()}
@@ -60,17 +68,19 @@ mount(root){
     if(c.enc)['cw','ccw'].forEach((id,k)=>{$('#'+id).innerHTML=ENC.map(([a,b])=>`<option value="${b}" ${b===enc[k]?'selected':''}>${a}</option>`).join('')});
     const card=i=>{const k=data[cur][i];return`<div class="kc"><div class="kb">K${i+1}${pins[i]!=null?`<span class="chip">GP${pins[i]}</span>`:''}</div>`+['tap','hold'].map(t=>{const v=k[t],m=v.startsWith('T:');
       return`<div class="th"><span class="lb ${t}">${t==='tap'?'Tap':'Hold'}</span><select data-k="${t}" data-i="${i}">${O.map(([g,it])=>`<optgroup label="${g}">${it.map(([a,b])=>`<option value="${esc(b)}" ${b===(m?'T:':v)?'selected':''}>${esc(a)}</option>`).join('')}</optgroup>`).join('')}</select></div>
-      <div class="mw" ${m?'':'hidden'}><input type="text" data-m="${t}" data-i="${i}" maxlength="${c.macroMax}" placeholder="輸入字串（最多 ${c.macroMax} 字元）" value="${esc(m?v.slice(2):'')}">${c.escape?`<div class="tg">${TAGS.map(([a,b])=>`<button type="button" data-ins="${esc(b)}">${a}</button>`).join('')}</div>`:''}</div>`}).join('')+'</div>'};
+      <div class="mw" ${m?'':'hidden'}><input type="text" data-m="${t}" data-i="${i}" maxlength="${c.macroMax}" placeholder="輸入字串（最多 ${c.macroMax} 字元）" value="${esc(m?v.slice(2):'')}">${c.escape?`<div class="sub mc${fieldLength(v)>KBD_FIELD_MAX?' errc':''}" style="text-align:right;font-size:.7rem;margin-top:3px">${fieldLength(v)}/${KBD_FIELD_MAX}</div><div class="tg">${TAGS.map(([a,b])=>`<button type="button" data-ins="${esc(b)}">${a}</button>`).join('')}</div>`:''}</div>`}).join('')+'</div>'};
     $('#kg').innerHTML=c.rows?[2,1,0].map(r=>`<h2>按鍵 ${r*4+1} – ${r*4+4}</h2><div class="kgrid">${rng(4,j=>card(r*4+j)).join('')}</div>`).join(''):`<div class="kgrid" style="${colCss()}">${rng(N,card).join('')}</div>`}
   $('#kg').onchange=e=>{const s=e.target;if(s.tagName==='SELECT'){s.parentElement.nextElementSibling.hidden=s.value!=='T:'}mark()};
-  $('#kg').oninput=mark;
-  $('#kg').onclick=e=>{const b=e.target.closest('[data-ins]');if(!b)return;const i=b.closest('.mw').querySelector('input');const p=i.selectionStart??i.value.length;i.value=i.value.slice(0,p)+b.dataset.ins+i.value.slice(i.selectionEnd??p);i.focus();mark()};
+  $('#kg').oninput=e=>{if(e.target.matches('input[data-m]'))macroCount('T:'+e.target.value,e.target);mark()};
+  $('#kg').onclick=e=>{const b=e.target.closest('[data-ins]');if(!b)return;const i=b.closest('.mw').querySelector('input');const p=i.selectionStart??i.value.length;i.value=i.value.slice(0,p)+b.dataset.ins+i.value.slice(i.selectionEnd??p);i.focus();macroCount('T:'+i.value,i);mark()};
   $('#lt').onclick=e=>{const b=e.target.closest('button');if(!b)return;collect();cur=+b.dataset.l;root.querySelectorAll('#lt button').forEach(x=>x.classList.toggle('on',x===b));build()};
   if(c.enc)['cw','ccw'].forEach((id,k)=>$('#'+id).onchange=e=>{enc[k]=e.target.value;mark()});
   if(!c.rows){$('#cols').value=colV();$('#cols').onchange=e=>{localStorage.setItem(CK,e.target.value);const g=root.querySelector('.kgrid');if(g)g.style.cssText=colCss()}}
   $('#rd').onclick=read;
   $('#rs').onclick=()=>{if(!confirm('確定要恢復所有按鍵為預設值嗎？\n（僅還原目前畫面，尚未寫入鍵盤）'))return;defaults();build();mark();toast('已恢復預設值（請記得寫入鍵盤）')};
-  $('#sv').onclick=async()=>{if(!link)return;$('#sv').disabled=true;toast('寫入中…');collect();
+  $('#sv').onclick=async()=>{if(!link)return;$('#sv').disabled=true;collect();
+    const tooLong=c.escape?overlongField():null;if(tooLong){toast('❌ '+tooLong);$('#sv').disabled=false;return}
+    toast('寫入中…');
     try{const r=await req('CFG2:'+ser(),6000);if(r==='OK'){$('#sb').hidden=true;toast('✅ 設定已儲存到鍵盤！')}else toast(r==='ERR:LOCKED'?'❌ 實體鍵盤尚未解鎖！':'寫入失敗：'+r)}catch{toast('寫入逾時，請重試')}
     $('#sv').disabled=false};
   if(c.hw){const pin=async v=>{if(!link)return toast('請先連線到鍵盤');
@@ -98,5 +108,5 @@ export const kbMini=make({id:'kbd-minikb',icon:'⌨️',name:'MiniKB',sub:'nRF52
 export const kbRp=make({id:'kbd-rp2040',icon:'🎹',name:'RP2040 通用鍵盤',sub:'4 層、PIN 手勢解鎖、Macro 語法，僅 USB',ble:null,hw:true,layers:4,enc:false,esc:'M:K:ESC',macroMax:45,escape:true,ver:3,file:'rp2040_key',note:'RP2040 鍵盤設定檔',
  mods:[['Ctrl (左)','LCTRL'],['Ctrl (右)','RCTRL'],['Shift (左)','LSHIFT'],['Shift (右)','RSHIFT'],['Alt (左)','LALT'],['AltGr (右Alt)','RALT'],['Win/Cmd (左)','LGUI'],['Win/Cmd (右)','RGUI']],
  guide:[{h:'連線與解鎖規則',li:['只支援 <b>USB（Web Serial）</b>。','<b>讀寫前必須先在實體鍵盤輸入解鎖手勢</b>，否則裝置回 <code>ERR:LOCKED</code>。','連線後先送 <code>GET_HW</code> 取得按鍵數與 GPIO，再用 <code>GET2</code> 讀設定。']},
- {h:'設定規則',li:['4 層（Layer 0–3）；每鍵 Tap / Hold，Hold 可設長按切層。','PIN 只寫不讀：數字 1～鍵數，以半形逗號分隔；留空或「取消密碼」關閉開機鎖定。','Macro 字串最多 45 字元；<code>, ^ | ;</code> 寫入時會自動轉義。']},
+ {h:'設定規則',li:['4 層（Layer 0–3）；每鍵 Tap / Hold，Hold 可設長按切層；Tap 可設定按下後回到 Layer 0。','PIN 只寫不讀：數字 1～鍵數，以半形逗號分隔；留空或「取消密碼」關閉開機鎖定。','每個 Tap / Hold 欄位最多 47 字元（含 <code>T:</code> 前綴及轉義後長度）；巨集中的 <code>, ^ | ;</code> 寫入時會自動轉義。']},
  {h:'Macro 語法',li:['<code>\\t</code> Tab、<code>\\n</code> Enter、<code>\\\\</code> 反斜線。','<code>[BSPC]</code> <code>[DEL]</code> <code>[ESC]</code> <code>[SPACE]</code> <code>[ENTER]</code> <code>[STAB]</code>（Shift+Tab）。','<code>[F1]</code>～<code>[F12]</code>、<code>[VUP]</code> <code>[VDN]</code> <code>[MUTE]</code>。','<code>[WAIT:ms]</code> 延遲，例：<code>cmd[WAIT:500]\\n</code>。']}]});
