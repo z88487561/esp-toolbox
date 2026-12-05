@@ -3,11 +3,15 @@ import {toast,esc} from '../core/ui.js';
 import {permitted,keepTrying,remember,autoGuide} from '../core/ble.js';
 const NS='esp32hub_',BPG=4,MAXG=10,UK='tb.ir.usb',SVC='4fafc201-1fb5-459e-8fcc-c5c9c331914b',CH='beb5483e-36e1-4688-b7f5-ea07361b26a8';
 const API='https://api.github.com/repos/probonopd/irdb/contents/codes',CDN='https://cdn.jsdelivr.net/gh/probonopd/irdb@master/codes',CMS=6048e5;
-const STATE=['PANASONIC_AC','DAIKIN','DAIKIN2','MITSUBISHI_AC','GREE','COOLIX48','HITACHI_AC','FUJITSU_AC'],isState=p=>STATE.includes((p||'').toUpperCase());
+const STATE=['AIRTON','AIRWELL','AMCOR','ARGO','BOSCH144','CARRIER_AC64','COOLIX','COOLIX48','CORONA_AC','DAIKIN','DAIKIN128','DAIKIN152','DAIKIN160','DAIKIN176','DAIKIN2','DAIKIN216','DAIKIN312','DAIKIN64','DELONGHI_AC','ECOCLIM','ELECTRA_AC','EUROM','FUJITSU_AC','GOODWEATHER','GREE','HAIER_AC','HAIER_AC160','HAIER_AC176','HAIER_AC_YRW02','HITACHI_AC','HITACHI_AC1','HITACHI_AC264','HITACHI_AC296','HITACHI_AC344','HITACHI_AC424','KELON','KELVINATOR','LG','LG2','MIDEA','MIRAGE','MITSUBISHI_AC','MITSUBISHI112','MITSUBISHI136','MITSUBISHI_HEAVY_88','MITSUBISHI_HEAVY_152','NEOCLIMA','PANASONIC_AC','PANASONIC_AC32','RHOSS','SAMSUNG_AC','SANYO_AC','SANYO_AC88','SANYO_AC152','SHARP_AC','TCL112AC','TECHNIBEL_AC','TECO','TEKNOPOINT','TOSHIBA_AC','TRANSCOLD','TROTEC','TROTEC_3550','TRUMA','VESTEL_AC','VOLTAS','WHIRLPOOL_AC','YORK'],isState=p=>STATE.includes((p||'').toUpperCase());
+const AC_PROTOCOLS=['DAIKIN','DAIKIN2','PANASONIC_AC','MITSUBISHI_AC','MITSUBISHI_HEAVY_88','MITSUBISHI_HEAVY_152','GREE','FUJITSU_AC','HITACHI_AC','COOLIX','LG','SAMSUNG_AC','MIDEA','HAIER_AC','TOSHIBA_AC','SHARP_AC','KELVINATOR','WHIRLPOOL_AC','YORK'];
 const rev=(v,n)=>{v=BigInt(v);let r=0n;for(let i=0;i<n;i++){r=(r<<1n)|(v&1n);v>>=1n}return r};
 function nec(a,c){a=BigInt(a)&0xFFFFn;c=rev(BigInt(c)&0xFFn,8);c=(c<<8n)+(c^0xFFn);if(a>0xFFn){return(rev(a,16)<<16n)+c}a=rev(a,8);return(a<<24n)+((a^0xFFn)<<16n)+c}
 function sony(n,c,a,e){a=BigInt(a);c=BigInt(c);e=BigInt(e||0);let r;if(n===12)r=a&0x1Fn;else if(n===15)r=a&0xFFn;else if(n===20)r=(a&0x1Fn)|((e&0xFFn)<<5n);else return null;return rev((r<<7n)|(c&0x7Fn),n)}
 function convert(p,d,s,f){p=p.toUpperCase();if(p.startsWith('NEC'))return{proto:'NEC',hex:'0x'+nec(s>=0?(d|(s<<8)):d,f).toString(16).toUpperCase(),bits:32};
+  if(/^RC5X?$/.test(p)&&s<0&&Number.isInteger(d)&&d>=0&&d<=31&&Number.isInteger(f)&&f>=0&&f<=(p==='RC5X'?127:63)){
+    const bits=p==='RC5X'?13:12,extra=p==='RC5X'?((f>>6)&1)<<12:0,data=extra|((d&0x1F)<<6)|(f&0x3F);
+    return{proto:'RC5',hex:'0x'+data.toString(16).toUpperCase(),bits}}
   const m=p.match(/^SONY(12|15|20)$/);if(m){const n=+m[1],c=sony(n,f,d,s>=0?s:0);return c===null?null:{proto:'SONY',hex:'0x'+c.toString(16).toUpperCase(),bits:n}}return null}
 const lg=()=>JSON.parse(localStorage.getItem(NS+'groups'))||[{gIdx:0,name:'遙控器 1',order:[1,2,3,4]}],sg=g=>localStorage.setItem(NS+'groups',JSON.stringify(g));
 const K=(g,p)=>NS+'ir_g'+g+'_b'+p,gd=(g,p)=>JSON.parse(localStorage.getItem(K(g,p))),sd=(g,p,v)=>localStorage.setItem(K(g,p),JSON.stringify(v));
@@ -19,15 +23,21 @@ id:'irhub',icon:'📡',name:'IR 遙控器 Hub',sub:'學習、IRDB 選碼、群�
 guide:[
 {h:'連線方式',li:['<b>USB</b>：Web Serial，115200 baud；授權一次後下次自動連線（記住 VID/PID）。','<b>藍牙</b>：名稱 <code>ESP32-IR-Hub</code>，服務與信箱 Hub 相同，靠名稱區分。','快捷鍵：F1 = USB、F2 = 藍牙、Esc = 斷線、Ctrl+L = 開始學習。']},
 autoGuide(),
-{h:'資料同步與配對規則',li:['連線後送 <code>READ_ALL</code>，<b>裝置（NVS）資料為準</b>，會覆蓋網頁本機的群組與按鍵。','群組編號 0–9（最多 10 組），每組 4 個按鍵；刪除群組不重排編號，新增時取第一個空位。','學習或從 IRDB 指定的碼會同步寫入裝置，<b>實體按鍵才發得出來</b>；匯入 JSON 只存在網頁，需逐顆重新指定才會寫回。','冷氣等狀態型協定只能存到裝置，網頁無法即時測試發射。','切換群組時會同步通知裝置（<code>SET_GROUP</code>）。']},
-{h:'IRDB 選碼',li:['資料來源為 probonopd/irdb（需要網路）。','目前只能換算 NEC 家族與 Sony SIRC（12/15/20 bit），其他協定請改用「開始學習」。']}],
+{h:'資料同步與配對規則',li:['連線後送 <code>READ_ALL</code>，<b>裝置（NVS）資料為準</b>，會覆蓋網頁本機的群組與按鍵。','群組編號 0–9（最多 10 組），每組 4 個按鍵；刪除群組不重排編號，新增時取第一個空位。','學習或指定的碼會同步寫入裝置；匯入 JSON 只存在網頁，需逐顆重新指定才會寫回。','冷氣完整狀態使用 IRremoteESP8266 的 AC API 發射；手動建立的狀態可從網頁直接測試，也可綁定實體按鍵。','切換群組時會同步通知裝置（<code>SET_GROUP</code>）。']},
+{h:'IRDB 選碼',li:['資料來源為 probonopd/irdb（需要網路）。','可選品牌 → TV/其他裝置類型 → 型號 → 功能鍵；目前可換算 NEC 家族、Sony SIRC（12/15/20 bit）與 Philips RC-5/RC-5X。其他協定會標示尚未支援。']}],
 mount(root){
   let link=null,cur=0,edit=false,sync=null,paused=false,logs=[],alive=true,dev=null,manual=false,stopI=null;
   const BT=(id,t,c='')=>`<button class="btn ${c}" id="${id}">${t}</button>`;
   root.innerHTML=`<div class="card"><div class="row wrap">${BT('usb','🔌 USB')}${BT('ble','📶 藍牙','pri')}${BT('off','✕ 斷線','dan')}</div><div class="status"><i class="dot" id="dot"></i><span id="cs">未連線</span></div><div class="sub" id="ln" style="margin-top:6px">等待指令輸入…</div></div>
   <div class="card"><h3>🎓 學習 / 指定位置</h3><div class="row wrap"><select id="lg"></select><select id="lp"></select><input type="text" id="nm" placeholder="按鍵名稱" style="width:110px;flex:1">${BT('lb','開始學習','pri')}</div></div>
-  <div class="card"><h3>📚 從資料庫選擇（IRDB）</h3><div class="row"><select id="b" style="flex:1"><option value="">載入品牌中…</option></select><select id="t" style="flex:1" disabled><option>先選品牌</option></select></div><div class="row"><select id="d" style="flex:1" disabled><option>先選類型</option></select><select id="f" style="flex:1" disabled><option>先選裝置</option></select></div>
-   <div class="note" id="inf" style="margin-top:10px">選好功能鍵後，這裡會顯示可指定的協定資訊。</div><div class="row">${BT('as','指定到上方選擇的群組 / 位置','pri').replace('<button','<button disabled')}</div><div class="sub" style="margin-top:6px">冷氣（狀態型協定）目前無法自動換算，請改用學習。</div></div>
+  <div class="card"><h3>📚 從資料庫選擇（IRDB）</h3><div class="note">快速選電視：選品牌 →「TV」→ 型號 → 功能鍵；目前可直接換算 NEC、Sony SIRC、Philips RC-5 系列。</div><div class="row"><select id="b" style="flex:1"><option value="">載入品牌中…</option></select><select id="t" style="flex:1" disabled><option>先選品牌</option></select></div><div class="row"><select id="d" style="flex:1" disabled><option>先選類型</option></select><select id="f" style="flex:1" disabled><option>先選裝置</option></select></div>
+   <div class="note" id="inf" style="margin-top:10px">選好功能鍵後，這裡會顯示可指定的協定資訊。</div><div class="row">${BT('as','指定到上方選擇的群組 / 位置','pri').replace('<button','<button disabled')}${BT('irtx','直接發射').replace('<button','<button disabled')}</div></div>
+  <div class="card"><h3>❄️ 建立冷氣狀態訊號</h3><div class="row"><select id="acp" style="flex:1">${AC_PROTOCOLS.map(p=>`<option value="${p}">${p}</option>`).join('')}</select><select id="acpower" style="flex:1"><option value="1">開機</option><option value="0">關機</option></select></div>
+   <div class="row"><select id="acmode" style="flex:1"><option value="1">冷氣</option><option value="0">自動</option><option value="2">暖氣</option><option value="3">除濕</option><option value="4">送風</option></select><label class="sub" for="actemp">溫度</label><input id="actemp" type="number" min="16" max="30" value="24" style="width:76px;flex:0 0 76px">°C</div>
+   <div class="row"><select id="acfan" style="flex:1"><option value="0">自動風速</option><option value="1">最低風速</option><option value="2">低風速</option><option value="3">中風速</option><option value="4">高風速</option><option value="5">最高風速</option></select><select id="acswing" style="flex:1"><option value="-1">固定風向</option><option value="0">上下擺風</option></select></div>
+   <div class="row"><label class="sub" for="acmodel">機型代碼（不適用留 -1）</label><input id="acmodel" type="number" value="-1" style="width:76px;flex:0 0 76px"></div>
+   <div class="note" style="margin-top:10px">使用 IRremoteESP8266 通用 AC 協定，不含 APK 的專有資料庫。不同遙控器型號可能需調整機型代碼；請先選好上方群組與位置。</div>
+   <div class="row">${BT('acsave','建立並指定','pri')}${BT('acsend','直接發射')}</div></div>
   <div class="card"><div class="row"><h3 style="margin:0;flex:1">📱 遙控器面板</h3>${BT('ed','排序模式','sm')}</div><div class="row" style="overflow-x:auto" id="gb"></div><div class="row"><button class="btn sm" id="rn">✏️ 重新命名</button><button class="btn sm dan" id="dg">🗑 刪除此群組</button></div>
    <div class="irg" id="gr" style="margin-top:12px"></div><div class="row"><button class="btn" id="ex">📤 匯出設定</button><button class="btn" id="im">📥 匯入設定</button><input type="file" id="fi" accept=".json" hidden></div></div>
   <div class="card"><div class="row"><h3 style="margin:0;flex:1">🖥️ Serial 日誌 <span class="sub" id="sc">0 / 100</span></h3>${BT('pa','⏸','sm')}${BT('cp','📋','sm')}${BT('cl','🗑','sm')}</div><div class="sl" id="sl" style="margin-top:8px"></div><div class="row"><input type="text" id="si" placeholder="輸入指令，Enter 送出（例：LEARN_ON）" style="flex:1">${BT('ss','送出','sm')}</div></div>`;
@@ -39,7 +49,7 @@ mount(root){
   function say(m){$('#ln').textContent=m;slog(m.startsWith('發送:')?'tx':m.startsWith('收到:')?'rx':/^⚠️|失敗|錯誤/.test(m)?'err':'sys',m)}
   async function cmd(c){if(!link?.kind){say('⚠️ 未連線，請先點擊連線按鈕');conn('未連線');throw Error('未連線')}say('發送: '+c);try{await link.send(c)}catch(e){say('發送失敗: '+e);throw e}}
   const q=async(c)=>{try{await cmd(c)}catch{}};
-  const wr=(g,p,d)=>q(d.isState?`SAVE_STATE,${g},${p-1},${d.p},${d.h}`:`SAVE,${g},${p-1},${d.p},${d.h},${d.b},${d.name}`);
+  const wr=(g,p,d)=>q(d.isState?`SAVE_STATE,${g},${p-1},${d.p},${d.h},${d.b},${d.name}`:`SAVE,${g},${p-1},${d.p},${d.h},${d.b},${d.name}`);
   const onClose=k=>{link=null;conn('已斷線');slog('sys',k==='ble'?'📶 BLE 已斷線':'🔌 USB 已中斷');if(k==='ble'&&dev&&!manual&&alive){conn('自動重連中…');stopI=keepTrying(dev,bleOpen,()=>alive&&!manual&&!link?.kind)}};
   async function useLink(l,label){link=l;conn(label,true);slog('sys','✅ '+label);setTimeout(()=>q('READ_ALL'),300)}
   async function openUSB(p,auto){if(link?.kind)return toast('已連線，請先斷線');const l=new Link(handle,onClose);await l.usb(p);try{const i=p.getInfo();localStorage.setItem(UK,JSON.stringify({v:i.usbVendorId,p:i.usbProductId}))}catch{}await useLink(l,auto?'USB 已連線（自動）':'USB 已連線')}
@@ -57,6 +67,8 @@ mount(root){
   const lb=(t,c)=>{const b=$('#lb');b.textContent=t;b.className='btn '+(c||'pri')};
   async function learn(){lb('⏳ 等待訊號…','wait');try{await cmd('LEARN_ON')}catch{lb('開始學習')}} $('#lb').onclick=learn;
   function handle(t){say('收到: '+t);const P=t.split(',');
+    if(t.startsWith('RECV_STATE,')&&P.length>=4){const g=+$('#lg').value,pos=+$('#lp').value,proto=P[1].trim(),d={name:$('#nm').value||'按鈕 '+pos,p:proto,isState:1,h:'RAW:'+P[2].trim(),b:P[3].trim()};
+      sd(g,pos,d);wr(g,pos,d);lb('✅ 學習成功！','okk');setTimeout(()=>lb('開始學習'),2000);if(g===cur)grid();return}
     if(t.startsWith('RECV,')&&P.length>=4){const g=+$('#lg').value,pos=+$('#lp').value,proto=P[1].trim(),d={name:$('#nm').value||'按鈕 '+pos,p:proto,isState:isState(proto)?1:0,h:P.slice(2,-1).join(',').trim(),b:P[P.length-1].trim()};
       sd(g,pos,d);wr(g,pos,d);lb('✅ 學習成功！','okk');setTimeout(()=>lb('開始學習'),2000);if(g===cur)grid();return}
     if(t.startsWith('CURR_GROUP,')){sync={cg:+P[1]||0,groups:[],btn:{}};return}
@@ -87,13 +99,22 @@ mount(root){
     if(a==='r'){const n=prompt(`請輸入位置 ${pos} 的新名稱：`,d.name);if(n===null)return;const nd={...d,name:n.trim()||'按鈕 '+pos};sd(cur,pos,nd);wr(cur,pos,nd);grid()}
     else if(a==='x'){if(confirm(`確定要清除位置 ${pos} 的資料嗎？`)){localStorage.removeItem(K(cur,pos));q(`DELETE,${cur},${pos-1}`);grid()}}
     else if(a==='l'||a==='n'){const G=lg(),g=G.find(x=>x.gIdx===cur),o=g.order,i=o.indexOf(pos),j=i+(a==='l'?-1:1);if(j<0||j>=o.length)return;[o[i],o[j]]=[o[j],o[i]];sg(G);grid()}
-    else if(!edit&&d){if(d.isState)toast('這是狀態型協定（如冷氣），目前只能由實體按鍵發射，網頁無法測試');else q(`SEND,${d.p},${d.h},${d.b}`)}};
+    else if(!edit&&d){if(d.isState)q(`SEND_STATE,${d.p},${d.h}`);else q(`SEND,${d.p},${d.h},${d.b}`)}};
+  function makeAC(){const temp=Number($('#actemp').value),model=Number($('#acmodel').value);
+    if(!Number.isInteger(temp)||temp<16||temp>30){toast('冷氣溫度需介於 16–30°C');return null}
+    if(!$('#acmodel').value.trim()||!Number.isInteger(model)||model< -1||model>32767){toast('機型代碼需為 -1 或正整數');return null}
+    const proto=$('#acp').value,mode=+$('#acmode').value,power=+$('#acpower').value,fan=+$('#acfan').value,swing=+$('#acswing').value;
+    return{name:$('#nm').value.trim()||`${proto} ${temp}°C`,p:proto,isState:1,h:`AC|${model}|${power}|${mode}|${temp}|${fan}|${swing}|-1`,b:'0'}}
+  $('#acsave').onclick=async()=>{const d=makeAC();if(!d)return;if(!link?.kind)return toast('請先連線至 IR Hub');const g=+$('#lg').value,pos=+$('#lp').value;
+    try{await cmd(`SAVE_STATE,${g},${pos-1},${d.p},${d.h},${d.b},${d.name}`)}catch{return}
+    sd(g,pos,d);if(g===cur)grid();slog('sys',`❄️ 已建立冷氣狀態並指定到 群組${g+1}/位置${pos}`)};
+  $('#acsend').onclick=()=>{const d=makeAC();if(d)q(`SEND_STATE,${d.p},${d.h}`)};
   $('#ed').onclick=()=>{edit=!edit;$('#ed').textContent=edit?'完成排序':'排序模式';grid()};
   // IRDB
   const fill=(s,items,ph)=>{s.innerHTML='';s.add(new Option(ph,''));items.forEach(i=>s.add(new Option(i.l,i.v)));s.disabled=!items.length};
   const dirs=async p=>(await ls(p)).filter(d=>d.type==='dir').map(d=>({l:d.name,v:d.name}));
   setTimeout(async()=>{if(!alive)return;try{fill($('#b'),(await dirs('')).sort((a,b)=>a.l.localeCompare(b.l)),'選擇品牌');$('#b').disabled=false}catch(e){$('#b').innerHTML='<option>載入失敗，稍後重試</option>';slog('err','IRDB品牌清單載入失敗: '+e.message)}},800);
-  const noas=()=>$('#as').disabled=true;
+  const noas=()=>{$('#as').disabled=true;$('#irtx').disabled=true};
   $('#b').onchange=async e=>{fill($('#d'),[],'先選類型');fill($('#f'),[],'先選裝置');noas();if(!e.target.value)return fill($('#t'),[],'先選品牌');$('#t').innerHTML='<option>載入中…</option>';
     try{fill($('#t'),await dirs(e.target.value),'選擇裝置類型')}catch{$('#t').innerHTML='<option>載入失敗</option>'}};
   $('#t').onchange=async e=>{fill($('#f'),[],'先選裝置');noas();if(!e.target.value)return fill($('#d'),[],'先選類型');$('#d').innerHTML='<option>載入中…</option>';
@@ -103,8 +124,9 @@ mount(root){
       fill($('#f'),(await r.text()).trim().split('\n').slice(1).map(l=>{const c=l.split(',');return{l:c[0],v:JSON.stringify({p:c[1],d:parseInt(c[2]),s:parseInt(c[3]),f:parseInt(c[4])})}}),'選擇功能鍵')}catch(x){$('#f').innerHTML='<option>載入失敗</option>';slog('err','IRDB檔案載入失敗: '+x.message)}};
   $('#f').onchange=e=>{const i=$('#inf'),a=$('#as');if(!e.target.value){i.textContent='選好功能鍵後，這裡會顯示可指定的協定資訊。';return noas()}
     const x=JSON.parse(e.target.value),c=convert(x.p,x.d,x.s,x.f),h=`原始協定：<b>${esc(x.p)}</b> device=${x.d} subdevice=${x.s} function=${x.f}<br>`;
-    if(c){i.innerHTML=h+`換算結果：<b>${c.proto}</b> hex=<b>${c.hex}</b> bits=<b>${c.bits}</b>`;a.disabled=false;a.dataset.c=JSON.stringify(c)}
+    if(c){i.innerHTML=h+`換算結果：<b>${c.proto}</b> hex=<b>${c.hex}</b> bits=<b>${c.bits}</b>`;a.disabled=false;$('#irtx').disabled=false;a.dataset.c=JSON.stringify(c)}
     else{i.innerHTML=h+'<span class="warnc">⚠️ 此協定目前網頁還無法自動換算，請改用「開始學習」。</span>';noas()}};
+  $('#irtx').onclick=()=>{const c=JSON.parse($('#as').dataset.c||'null');if(c)q(`SEND,${c.proto},${c.hex},${c.bits}`)};
   $('#as').onclick=async()=>{const c=JSON.parse($('#as').dataset.c||'null');if(!c)return;const g=+$('#lg').value,pos=+$('#lp').value,name=$('#nm').value||$('#f').selectedOptions[0].textContent,d={name,p:c.proto,isState:0,h:c.hex,b:c.bits};
     sd(g,pos,d);await wr(g,pos,d);if(g===cur)grid();slog('sys',`📚 已從資料庫指定「${name}」到 群組${g+1}/位置${pos}`)};
   // 匯出入
