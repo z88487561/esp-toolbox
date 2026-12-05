@@ -19,7 +19,7 @@ export class Link{
     try{const s=await dev.gatt.connect();const sv=await s.getPrimaryService(svc);
       this.tx=await sv.getCharacteristic(tx);const rc=tx===rx?this.tx:await sv.getCharacteristic(rx);
       await rc.startNotifications();const dec=new TextDecoder();
-      rc.addEventListener('characteristicvaluechanged',e=>this._feed(dec.decode(e.target.value)));
+      rc.addEventListener('characteristicvaluechanged',e=>this._feed(dec.decode(e.target.value,{stream:true})));
       dev.addEventListener('gattserverdisconnected',()=>this._dead(),{once:true});this.kind='ble'}
     catch(e){try{dev.gatt.disconnect()}catch{}throw e}
   }

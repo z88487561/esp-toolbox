@@ -67,9 +67,14 @@ mount(root){
   const lb=(t,c)=>{const b=$('#lb');b.textContent=t;b.className='btn '+(c||'pri')};
   async function learn(){lb('⏳ 等待訊號…','wait');try{await cmd('LEARN_ON')}catch{lb('開始學習')}} $('#lb').onclick=learn;
   function handle(t){say('收到: '+t);const P=t.split(',');
+    if(t.startsWith('RECV_RAW,')&&P.length>=4){const g=+$('#lg').value,pos=+$('#lp').value,proto=P[1].trim(),rawHex=P[2].trim(),rawLength=Number(P[3]);
+      if(!Number.isInteger(rawLength)||rawLength<1||rawHex.length!==rawLength*4){toast('收到的原始訊號資料格式錯誤');lb('開始學習');return}
+      const d={name:$('#nm').value||'按鈕 '+pos,p:proto,isState:1,h:'TIMINGS:'+rawHex,b:String(rawLength)};
+      sd(g,pos,d);wr(g,pos,d);lb('✅ 學習成功！','okk');setTimeout(()=>lb('開始學習'),2000);if(g===cur)grid();return}
     if(t.startsWith('RECV_STATE,')&&P.length>=4){const g=+$('#lg').value,pos=+$('#lp').value,proto=P[1].trim(),d={name:$('#nm').value||'按鈕 '+pos,p:proto,isState:1,h:'RAW:'+P[2].trim(),b:P[3].trim()};
       sd(g,pos,d);wr(g,pos,d);lb('✅ 學習成功！','okk');setTimeout(()=>lb('開始學習'),2000);if(g===cur)grid();return}
-    if(t.startsWith('RECV,')&&P.length>=4){const g=+$('#lg').value,pos=+$('#lp').value,proto=P[1].trim(),d={name:$('#nm').value||'按鈕 '+pos,p:proto,isState:isState(proto)?1:0,h:P.slice(2,-1).join(',').trim(),b:P[P.length-1].trim()};
+    if(t.startsWith('RECV,')&&P.length>=4){const proto=P[1].trim();if(proto==='UNKNOWN'){toast('此韌體只回傳訊號雜湊，無法重放；請更新韌體後重新學習');lb('開始學習');return}
+      const g=+$('#lg').value,pos=+$('#lp').value,d={name:$('#nm').value||'按鈕 '+pos,p:proto,isState:isState(proto)?1:0,h:P.slice(2,-1).join(',').trim(),b:P[P.length-1].trim()};
       sd(g,pos,d);wr(g,pos,d);lb('✅ 學習成功！','okk');setTimeout(()=>lb('開始學習'),2000);if(g===cur)grid();return}
     if(t.startsWith('CURR_GROUP,')){sync={cg:+P[1]||0,groups:[],btn:{}};return}
     if(t.startsWith('GROUP,')&&sync){const g=+P[1];sync.groups.push({gIdx:g,name:P.slice(2).join(',')||'遙控器 '+(g+1),order:defOrder()});return}
@@ -82,6 +87,8 @@ mount(root){
     else if(t==='NOTIFY,LEARN_TIMEOUT'){lb('⚠️ 超時，重試','wait');setTimeout(()=>lb('開始學習'),2000)}
     else if(t==='OK,IR_SENT')say('✅ IR 已發射');
     else if(t==='ERR,IR_OVERFLOW'){lb('⚠️ 訊號過長','wait');toast('接收緩衝區溢位，請更新 ESP32 韌體後重試');setTimeout(()=>lb('開始學習'),3000)}
+    else if(t==='ERR,IR_RAW_TOO_LONG'){lb('⚠️ 訊號過長','wait');toast('訊號超出可保存長度，請重試或確認只發射一次');setTimeout(()=>lb('開始學習'),3000)}
+    else if(t==='ERR,BTN_NOT_BOUND')toast('目前群組的這個實體按鍵尚未指定訊號，請確認學習時選取的位置');
     else if(t.startsWith('ERR,')&&$('#lb').textContent.includes('等待'))lb('開始學習')}
   function all(){bar();grid();sel()}
   function sel(){const G=lg(),s=$('#lg');s.innerHTML=G.map(g=>`<option value="${g.gIdx}">${esc(g.name)}</option>`).join('');s.value=cur;const p=$('#lp');if(!p.options.length)for(let i=1;i<=BPG;i++)p.add(new Option('位置 '+i,i))}
