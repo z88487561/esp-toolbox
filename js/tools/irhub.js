@@ -81,6 +81,7 @@ mount(root){
     if(t==='NOTIFY,LEARNING_START')lb('⏳ 等待訊號…','wait');
     else if(t==='NOTIFY,LEARN_TIMEOUT'){lb('⚠️ 超時，重試','wait');setTimeout(()=>lb('開始學習'),2000)}
     else if(t==='OK,IR_SENT')say('✅ IR 已發射');
+    else if(t==='ERR,IR_OVERFLOW'){lb('⚠️ 訊號過長','wait');toast('接收緩衝區溢位，請更新 ESP32 韌體後重試');setTimeout(()=>lb('開始學習'),3000)}
     else if(t.startsWith('ERR,')&&$('#lb').textContent.includes('等待'))lb('開始學習')}
   function all(){bar();grid();sel()}
   function sel(){const G=lg(),s=$('#lg');s.innerHTML=G.map(g=>`<option value="${g.gIdx}">${esc(g.name)}</option>`).join('');s.value=cur;const p=$('#lp');if(!p.options.length)for(let i=1;i<=BPG;i++)p.add(new Option('位置 '+i,i))}
